@@ -1,0 +1,556 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedSuperAdmin() {
+      return isEmailVerified() && request.auth.token.email == 'ihumeziechidera36@gmail.com';
+    }
+
+    function adminDocPath(uid) {
+      return /databases/$(database)/documents/admins/$(uid);
+    }
+
+    function isActiveAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isEmailVerified() &&
+        exists(adminDocPath(request.auth.uid)) &&
+        get(adminDocPath(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedSuperAdmin() || (
+        isEmailVerified() &&
+        exists(adminDocPath(request.auth.uid)) &&
+        get(adminDocPath(request.auth.uid)).data.active == true &&
+        get(adminDocPath(request.auth.uid)).data.role == 'super_admin'
+      );
+    }
+
+    function canManageBalances() {
+      return isSuperAdmin() || (
+        isEmailVerified() &&
+        exists(adminDocPath(request.auth.uid)) &&
+        get(adminDocPath(request.auth.uid)).data.active == true &&
+        get(adminDocPath(request.auth.uid)).data.role == 'finance_admin'
+      );
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'phone', 'accountNumber', 'bankName',
+          'role', 'status', 'tier', 'emailVerified', 'pinHash', 'pinSalt',
+          'hideBalance', 'notificationsMuted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'phone', 'accountNumber', 'bankName',
+          'role', 'status', 'tier', 'emailVerified', 'pinHash', 'pinSalt',
+          'hideBalance', 'notificationsMuted', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.phone is string && data.phone.size() <= 32 &&
+        data.accountNumber is string && data.accountNumber.size() == 10 && data.accountNumber.matches('^[0-9]{10}$') &&
+        data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 100 &&
+        data.role == 'user' &&
+        data.status in ['active', 'frozen', 'suspended'] &&
+        data.tier in ['Tier 1', 'Tier 2', 'Tier 3'] &&
+        data.emailVerified is bool &&
+        data.pinHash is string && data.pinHash.size() <= 128 &&
+        data.pinSalt is string && data.pinSalt.size() <= 128 &&
+        data.hideBalance is bool &&
+        data.notificationsMuted is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+          'userId', 'currency', 'balanceKobo', 'totalCreditsKobo', 'totalDebitsKobo', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'currency', 'balanceKobo', 'totalCreditsKobo', 'totalDebitsKobo', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.currency == 'NGN' &&
+        data.balanceKobo is int && data.balanceKobo >= 0 && data.balanceKobo <= 100000000000 &&
+        data.totalCreditsKobo is int && data.totalCreditsKobo >= 0 && data.totalCreditsKobo <= 1000000000000 &&
+        data.totalDebitsKobo is int && data.totalDebitsKobo >= 0 && data.totalDebitsKobo <= 1000000000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDirectoryEntry(data) {
+      return data.keys().hasAll(['accountNumber', 'userId', 'displayName', 'bankName', 'updatedAt']) &&
+        data.keys().hasOnly(['accountNumber', 'userId', 'displayName', 'bankName', 'updatedAt']) &&
+        data.accountNumber is string && data.accountNumber.size() == 10 && data.accountNumber.matches('^[0-9]{10}$') &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 100 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'reference', 'userId', 'senderName', 'senderAccount',
+          'recipientName', 'recipientBank', 'recipientAccount', 'direction', 'type',
+          'amountKobo', 'feeKobo', 'description', 'category', 'status',
+          'balanceDeducted', 'deductedAmountKobo', 'refunded', 'idempotencyKey',
+          'provider', 'initiatedBy', 'statusNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'reference', 'userId', 'senderName', 'senderAccount',
+          'recipientName', 'recipientBank', 'recipientAccount', 'direction', 'type',
+          'amountKobo', 'feeKobo', 'description', 'category', 'status',
+          'balanceDeducted', 'deductedAmountKobo', 'refunded', 'idempotencyKey',
+          'provider', 'initiatedBy', 'statusNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.reference is string && data.reference.size() >= 6 && data.reference.size() <= 64 && data.reference.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        data.senderName is string && data.senderName.size() <= 120 &&
+        data.senderAccount is string && data.senderAccount.size() <= 20 &&
+        data.recipientName is string && data.recipientName.size() >= 1 && data.recipientName.size() <= 120 &&
+        data.recipientBank is string && data.recipientBank.size() >= 1 && data.recipientBank.size() <= 120 &&
+        data.recipientAccount is string && data.recipientAccount.size() <= 20 &&
+        data.direction in ['debit', 'credit'] &&
+        data.type in ['transfer', 'admin_credit', 'admin_debit', 'reversal'] &&
+        data.amountKobo is int && data.amountKobo > 0 && data.amountKobo <= 1000000000 &&
+        data.feeKobo is int && data.feeKobo >= 0 && data.feeKobo <= 10000000 &&
+        data.description is string && data.description.size() <= 160 &&
+        data.category is string && data.category.size() <= 40 &&
+        data.status in ['Processing', 'Pending', 'Completed', 'Send', 'Failed', 'Reversed'] &&
+        data.balanceDeducted is bool &&
+        data.deductedAmountKobo is int && data.deductedAmountKobo >= 0 && data.deductedAmountKobo <= 1000000000 &&
+        data.refunded is bool &&
+        isValidId(data.idempotencyKey) &&
+        data.provider is string && data.provider.size() <= 40 &&
+        isValidId(data.initiatedBy) &&
+        data.statusNote is string && data.statusNote.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'permissions', 'active', 'addedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'permissions', 'active', 'addedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 && data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.role in ['super_admin', 'finance_admin', 'support_admin'] &&
+        data.permissions is list && data.permissions.size() <= 10 &&
+        (data.permissions.size() == 0 || data.permissions[0] is string) &&
+        data.permissions.hasOnly([
+          'manage_users', 'manage_balances', 'manage_transactions', 'manage_admins', 'manage_settings', 'view_audit_logs'
+        ]) &&
+        data.active is bool &&
+        data.addedBy is string && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'actorUid', 'actorEmail', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'severity', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'actorUid', 'actorEmail', 'actorRole', 'action',
+          'targetType', 'targetId', 'details', 'severity', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.actorUid) &&
+        data.actorEmail is string && data.actorEmail.size() <= 200 &&
+        data.actorRole in ['super_admin', 'finance_admin', 'support_admin'] &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 &&
+        data.targetType in ['user', 'wallet', 'transaction', 'admin', 'settings', 'security'] &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        data.details is string && data.details.size() <= 400 &&
+        data.severity in ['info', 'warning', 'critical'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll([
+          'appName', 'maintenanceMode', 'transfersEnabled', 'maxSingleTransferKobo',
+          'supportEmail', 'announcement', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'appName', 'maintenanceMode', 'transfersEnabled', 'maxSingleTransferKobo',
+          'supportEmail', 'announcement', 'updatedBy', 'updatedAt'
+        ]) &&
+        data.appName is string && data.appName.size() >= 1 && data.appName.size() <= 80 &&
+        data.maintenanceMode is bool &&
+        data.transfersEnabled is bool &&
+        data.maxSingleTransferKobo is int && data.maxSingleTransferKobo >= 1000 && data.maxSingleTransferKobo <= 1000000000 &&
+        data.supportEmail is string && data.supportEmail.size() <= 200 &&
+        data.announcement is string && data.announcement.size() <= 240 &&
+        data.updatedBy is string && data.updatedBy.size() <= 128 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'title', 'message', 'kind', 'read', 'relatedTxId', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'title', 'message', 'kind', 'read', 'relatedTxId', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 300 &&
+        data.kind in ['credit', 'debit', 'status', 'security', 'system'] &&
+        data.read is bool &&
+        data.relatedTxId is string && data.relatedTxId.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'name', 'bankName', 'accountNumber', 'provider', 'saved', 'lastUsedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'name', 'bankName', 'accountNumber', 'provider', 'saved', 'lastUsedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.bankName is string && data.bankName.size() >= 1 && data.bankName.size() <= 120 &&
+        data.accountNumber is string && data.accountNumber.size() == 10 && data.accountNumber.matches('^[0-9]{10}$') &&
+        data.provider is string && data.provider.size() <= 40 &&
+        data.saved is bool &&
+        data.lastUsedAt is timestamp;
+    }
+
+    function isValidSessionActivity(data) {
+      return data.keys().hasAll(['id', 'userId', 'event', 'deviceLabel', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'event', 'deviceLabel', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.event is string && data.event.size() >= 1 && data.event.size() <= 80 &&
+        data.deviceLabel is string && data.deviceLabel.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    // 1. /users/{userId} — Private PII Profile & Security Settings
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isActiveAdmin());
+      allow list: if isActiveAdmin();
+
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().email == request.auth.token.email &&
+        incoming().role == 'user' &&
+        incoming().status == 'active' &&
+        incoming().tier == 'Tier 1' &&
+        incoming().emailVerified == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/wallets/$(userId)) &&
+        existsAfter(/databases/$(database)/documents/accountDirectory/$(incoming().accountNumber));
+
+      allow update: if isEmailVerified() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().accountNumber == existing().accountNumber &&
+        incoming().role == existing().role &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (isOwner(userId) &&
+            incoming().status == existing().status &&
+            incoming().tier == existing().tier &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'pinHash', 'pinSalt', 'hideBalance', 'notificationsMuted', 'updatedAt'
+            ])
+          ) ||
+          (isActiveAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'phone', 'status', 'tier', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if false;
+
+      match /notifications/{notifId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(notifId) && (isOwner(userId) || isActiveAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isActiveAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(notifId) &&
+          isValidNotification(incoming()) &&
+          incoming().id == notifId &&
+          incoming().userId == userId &&
+          incoming().createdAt == request.time &&
+          (isOwner(userId) || isActiveAdmin());
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(notifId) &&
+          isValidNotification(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          isOwner(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+        allow delete: if isEmailVerified() && isValidId(userId) && isValidId(notifId) && isOwner(userId);
+      }
+
+      match /beneficiaries/{beneficiaryId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(beneficiaryId) && (isOwner(userId) || isActiveAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isActiveAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(beneficiaryId) &&
+          isOwner(userId) &&
+          isValidBeneficiary(incoming()) &&
+          incoming().id == beneficiaryId &&
+          incoming().userId == userId &&
+          incoming().lastUsedAt == request.time;
+        allow update: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(beneficiaryId) &&
+          isOwner(userId) &&
+          isValidBeneficiary(incoming()) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().lastUsedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'saved', 'lastUsedAt']);
+        allow delete: if isEmailVerified() && isValidId(userId) && isValidId(beneficiaryId) && isOwner(userId);
+      }
+
+      match /activity/{activityId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(activityId) && (isOwner(userId) || isActiveAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isActiveAdmin());
+        allow create: if isEmailVerified() &&
+          isValidId(userId) &&
+          isValidId(activityId) &&
+          isValidSessionActivity(incoming()) &&
+          incoming().id == activityId &&
+          incoming().userId == userId &&
+          incoming().createdAt == request.time &&
+          (isOwner(userId) || isActiveAdmin());
+        allow update, delete: if false;
+      }
+    }
+
+    // 2. /wallets/{userId} — Authoritative Balances (in integer kobo)
+    match /wallets/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isActiveAdmin());
+      allow list: if isActiveAdmin();
+
+      allow create: if isEmailVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().balanceKobo == 0 &&
+        incoming().totalCreditsKobo == 0 &&
+        incoming().totalDebitsKobo == 0 &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if canManageBalances() &&
+        isValidId(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().currency == existing().currency &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'balanceKobo', 'totalCreditsKobo', 'totalDebitsKobo', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 3. /accountDirectory/{accountNumber} — Non-PII Lookup Registry
+    match /accountDirectory/{accountNumber} {
+      allow get: if isEmailVerified() && accountNumber.matches('^[0-9]{10}$');
+      allow list: if false;
+
+      allow create: if isEmailVerified() &&
+        accountNumber.matches('^[0-9]{10}$') &&
+        isValidDirectoryEntry(incoming()) &&
+        incoming().accountNumber == accountNumber &&
+        incoming().userId == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+
+      allow update: if isEmailVerified() &&
+        accountNumber.matches('^[0-9]{10}$') &&
+        isValidDirectoryEntry(incoming()) &&
+        incoming().accountNumber == existing().accountNumber &&
+        incoming().userId == existing().userId &&
+        incoming().updatedAt == request.time &&
+        (isOwner(existing().userId) || isActiveAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 4. /transactions/{txId} — Central Financial Ledger
+    match /transactions/{txId} {
+      allow get: if isSignedIn() && isValidId(txId) && (
+        isActiveAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isActiveAdmin() || (
+        isSignedIn() && existing().userId == request.auth.uid
+      );
+
+      allow create: if isEmailVerified() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        incoming().id == txId &&
+        incoming().idempotencyKey == txId &&
+        incoming().initiatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (incoming().userId == request.auth.uid &&
+            incoming().direction == 'debit' &&
+            incoming().type == 'transfer' &&
+            incoming().status == 'Processing' &&
+            incoming().balanceDeducted == false &&
+            incoming().deductedAmountKobo == 0 &&
+            incoming().refunded == false &&
+            incoming().feeKobo == 0 &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+            exists(/databases/$(database)/documents/wallets/$(request.auth.uid)) &&
+            incoming().amountKobo <= get(/databases/$(database)/documents/wallets/$(request.auth.uid)).data.balanceKobo
+          ) ||
+          (canManageBalances() &&
+            incoming().type in ['admin_credit', 'admin_debit', 'reversal'] &&
+            exists(/databases/$(database)/documents/wallets/$(incoming().userId))
+          )
+        );
+
+      allow update: if canManageBalances() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().reference == existing().reference &&
+        incoming().userId == existing().userId &&
+        incoming().direction == existing().direction &&
+        incoming().type == existing().type &&
+        incoming().amountKobo == existing().amountKobo &&
+        incoming().feeKobo == existing().feeKobo &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().initiatedBy == existing().initiatedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().deductedAmountKobo == 0 || incoming().deductedAmountKobo == existing().amountKobo) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'balanceDeducted', 'deductedAmountKobo', 'refunded', 'statusNote', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 5. /admins/{adminId} — Centralized Multi-Admin RBAC Registry
+    match /admins/{adminId} {
+      allow get: if isEmailVerified() && isValidId(adminId) && (
+        request.auth.uid == adminId || isActiveAdmin()
+      );
+      allow list: if isActiveAdmin();
+
+      allow create: if isSuperAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'role', 'permissions', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // 6. /auditLogs/{logId} — Immutable Append-Only Audit Trail
+    match /auditLogs/{logId} {
+      allow get: if isActiveAdmin() && isValidId(logId);
+      allow list: if isActiveAdmin();
+
+      allow create: if isActiveAdmin() &&
+        isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().id == logId &&
+        incoming().actorUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // 7. /systemSettings/{settingId} — Global Platform Settings
+    match /systemSettings/{settingId} {
+      allow get: if isSignedIn() && settingId == 'global';
+      allow list: if false;
+
+      allow create: if isSuperAdmin() &&
+        settingId == 'global' &&
+        isValidSystemSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isSuperAdmin() &&
+        settingId == 'global' &&
+        isValidSystemSettings(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'appName', 'maintenanceMode', 'transfersEnabled', 'maxSingleTransferKobo',
+          'supportEmail', 'announcement', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Kudaa — The Money App for Africans",
+  "description": "Exact preview of the Kudaa mobile banking web application.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
