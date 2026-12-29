@@ -39,6 +39,7 @@ import type {
   UserAccount,
   Wallet,
 } from '../types/fintech';
+import { PWAInstallButton } from './PWAInstallButton';
 
 type AdminTab = 'overview' | 'users' | 'transactions' | 'admins' | 'audit' | 'settings';
 
@@ -370,6 +371,7 @@ export function AdminDashboard({ adminSession, systemSettings, onExitToApp }: Ad
         </div>
 
         <div className="space-y-2 pt-4 border-t border-[#241C2E]">
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={onExitToApp}
@@ -392,8 +394,8 @@ export function AdminDashboard({ adminSession, systemSettings, onExitToApp }: Ad
       {/* Main Content */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Bar */}
-        <header className="sticky top-0 z-20 h-14 px-4 lg:px-8 bg-[#110C16] border-b border-[#241C2E] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="sticky top-0 z-20 min-h-14 pt-safe px-4 lg:px-8 bg-[#110C16] border-b border-[#241C2E] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0 py-2">
             <button
               type="button"
               onClick={onExitToApp}
@@ -406,7 +408,8 @@ export function AdminDashboard({ adminSession, systemSettings, onExitToApp }: Ad
               Admin Console · {navItems.find((n) => n.id === tab)?.label}
             </span>
           </div>
-          <div className="flex items-center gap-3 text-xs text-[#9A95A6] shrink-0">
+          <div className="flex items-center gap-2.5 text-xs text-[#9A95A6] shrink-0 py-2">
+            <PWAInstallButton variant="compact" />
             <span className="hidden sm:inline">{auth.currentUser?.email}</span>
             <span className="hidden sm:inline" aria-hidden="true">·</span>
             <span className="text-[#C4A1FF] font-medium">{roleLabel}</span>

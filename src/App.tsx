@@ -28,6 +28,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthScreen } from './components/AuthScreen';
 import { UserDashboard } from './components/UserDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
+import { OfflineIndicator } from './components/OfflineIndicator';
 
 const EMPTY_ADMIN_SESSION: AdminSessionContext = {
   isAdmin: false,
@@ -245,6 +246,7 @@ function AppShell() {
 export default function App() {
   return (
     <ErrorBoundary>
+      <OfflineIndicator />
       <AppShell />
     </ErrorBoundary>
   );

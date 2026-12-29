@@ -15,6 +15,7 @@ import {
   Send,
   Settings,
   Shield,
+  Smartphone,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -44,6 +45,8 @@ import type {
 } from '../types/fintech';
 import { ReceiptView } from './ReceiptView';
 import { TransferFlow } from './TransferFlow';
+import { PWAInstallButton } from './PWAInstallButton';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 
 type UserTab = 'home' | 'send' | 'transactions' | 'notifications' | 'settings';
 
@@ -70,6 +73,7 @@ export function UserDashboard({
   adminSession,
   onOpenAdmin,
 }: UserDashboardProps) {
+  const { isInstalled } = usePWAInstall();
   const [tab, setTab] = useState<UserTab>('home');
   const [selectedTxId, setSelectedTxId] = useState<string | null>(null);
   const [repeatDraft, setRepeatDraft] = useState<{
@@ -293,6 +297,7 @@ export function UserDashboard({
         </div>
 
         <div className="space-y-4 pt-4 border-t border-[#241C2E]">
+          <PWAInstallButton variant="sidebar" showFallbackAlways />
           <div className="px-2 space-y-0.5">
             <div className="text-sm font-semibold text-white truncate">{userAccount.displayName}</div>
             <div className="text-xs text-[#8E8B96] truncate">{userAccount.email}</div>
@@ -309,11 +314,12 @@ export function UserDashboard({
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0 pb-20 lg:pb-0">
+      <div className="flex-1 flex flex-col min-w-0 pb-[calc(5rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
         {/* Mobile Top Bar */}
-        <header className="lg:hidden sticky top-0 z-20 h-14 px-4 bg-[#110C16] border-b border-[#241C2E] flex items-center justify-between">
-          <span className="text-lg font-extrabold tracking-tight text-white">kuda.</span>
-          <div className="flex items-center gap-2">
+        <header className="lg:hidden sticky top-0 z-20 min-h-14 pt-safe px-4 bg-[#110C16] border-b border-[#241C2E] flex items-center justify-between gap-2">
+          <span className="text-lg font-extrabold tracking-tight text-white py-2">kuda.</span>
+          <div className="flex items-center gap-2 py-2">
+            <PWAInstallButton variant="compact" />
             {adminSession.isAdmin && (
               <button
                 type="button"
@@ -900,33 +906,56 @@ export function UserDashboard({
                   </div>
                 )}
               </div>
+
+              {/* Install App (Android & iPhone) */}
+              <div className="bg-[#16111B] border border-[#261F2F] rounded-2xl p-6 space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-white">
+                  <Smartphone className="w-4 h-4 text-[#A864F5]" />
+                  <span>Install App</span>
+                </div>
+                {isInstalled ? (
+                  <p className="text-xs text-[#26C281]">
+                    Kuda is installed on this device and running in app mode.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#8E8B96] leading-relaxed">
+                      Add Kuda to your Android or iPhone Home Screen for full-screen access with real-time
+                      cloud sync.
+                    </p>
+                    <PWAInstallButton variant="full" showFallbackAlways />
+                  </>
+                )}
+              </div>
             </div>
           )}
         </main>
       </div>
 
-      {/* Mobile Bottom Tab Bar (56px height — well below 15% cap) */}
-      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-20 h-14 bg-[#110C16] border-t border-[#241C2E] grid grid-cols-5">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setRepeatDraft(null);
-                setTab(item.id);
-              }}
-              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
-                active ? 'text-[#C4A1FF]' : 'text-[#8E8B96]'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{item.label}</span>
-            </button>
-          );
-        })}
+      {/* Mobile Bottom Tab Bar (56px content + safe-area inset for iPhone Home Indicator) */}
+      <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-20 pb-safe bg-[#110C16] border-t border-[#241C2E]">
+        <div className="h-14 grid grid-cols-5">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setRepeatDraft(null);
+                  setTab(item.id);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium ${
+                  active ? 'text-[#C4A1FF]' : 'text-[#8E8B96]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );

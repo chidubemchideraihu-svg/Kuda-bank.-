@@ -15,6 +15,16 @@ body,
   background-color: #09070b;
   color: #f8f7fa;
   font-family: var(--font-sans);
+  overscroll-behavior-y: none;
+}
+
+/* Native safe-area padding support for installed iPhone notch & home indicator */
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Crisp, distraction-free fintech controls (no bouncing, pulsing, or popup animations) */

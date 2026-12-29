@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import { ChevronDown, ChevronLeft, Eye, EyeOff, Gift, Headphones, Mail, RefreshCw } from 'lucide-react';
 import { auth, googleProvider, parseFriendlyError } from '../lib/firebase';
+import { PWAInstallButton } from './PWAInstallButton';
 
 type AuthStep = 'welcome' | 'choose-account' | 'register' | 'signin' | 'reset';
 
@@ -381,6 +382,7 @@ export function AuthScreen({
             </svg>
             <span>Continue with Google</span>
           </button>
+          <PWAInstallButton variant="full" showFallbackAlways />
         </div>
       </div>,
     );
